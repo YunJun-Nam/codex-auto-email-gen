@@ -1,57 +1,79 @@
-"""사용자가 승인한 업무를 Notion 데이터베이스에 등록합니다."""
+"""분석한 업무를 중복 없이 Notion 데이터 소스에 자동 등록합니다."""
 
 import logging
-from datetime import date
-from typing import Any, Dict, Optional, Tuple
+from datetime import date, datetime
+from typing import Any, Dict, Optional
 
-from app.models import AnalysisResult, MailItem, NotionTask
+from app.models import AnalysisResult, MailItem, NotionTask, OperationResult
 
 LOGGER = logging.getLogger("outlook_ai_assistant")
 MAX_RICH_TEXT_LENGTH = 2000
 
 
 class NotionWriter:
-    """Notion API 의존성을 주입 가능한 형태로 감쌉니다."""
+    """현재 Notion API의 data_source_id 기반 등록을 감쌉니다."""
 
     def __init__(
         self,
         token: Optional[str],
-        database_id: Optional[str],
+        data_source_id: Optional[str],
         client: Optional[Any] = None,
     ) -> None:
         self.token = token
-        self.database_id = database_id
+        self.data_source_id = data_source_id
         self._client = client
 
     def create_task(
         self, mail_item: MailItem, analysis_result: AnalysisResult
-    ) -> Tuple[bool, str]:
-        """Notion 페이지를 만들고 성공 여부와 사용자 메시지를 반환합니다."""
-        if not self.database_id:
-            return False, "NOTION_DATABASE_ID가 설정되지 않았습니다."
+    ) -> OperationResult:
+        """메일 ID 중복을 확인한 뒤 Notion 페이지를 자동 생성합니다."""
+        if not self.data_source_id:
+            return OperationResult(
+                success=False,
+                message="NOTION_DATA_SOURCE_ID가 설정되지 않았습니다.",
+            )
         if not self.token and self._client is None:
-            return False, "NOTION_TOKEN이 설정되지 않았습니다."
+            return OperationResult(
+                success=False,
+                message="NOTION_TOKEN이 설정되지 않았습니다.",
+            )
 
         try:
             client = self._get_client()
+            existing_page_id = self._find_existing_page(client, mail_item.mail_id)
+            if existing_page_id:
+                LOGGER.info("Notion 중복 업무 등록 생략")
+                return OperationResult(
+                    success=True,
+                    skipped=True,
+                    message="Notion 등록: 이미 등록된 메일입니다.",
+                    reference_id=existing_page_id,
+                )
+
             response = client.pages.create(
-                parent={"database_id": self.database_id},
+                parent={"data_source_id": self.data_source_id},
                 properties=self.build_properties(mail_item, analysis_result),
             )
             page_id = str(response.get("id", "")).strip()
-            LOGGER.info("Notion 업무 등록 성공")
-            return True, f"Notion 등록 완료 ({page_id or '페이지 생성됨'})"
+            LOGGER.info("Notion 업무 자동 등록 성공")
+            return OperationResult(
+                success=True,
+                message="Notion 등록: 완료",
+                reference_id=page_id or None,
+            )
         except Exception as exc:
-            LOGGER.error("Notion 업무 등록 실패: error=%s", type(exc).__name__)
-            return (
-                False,
-                "Notion 등록에 실패했습니다. DB 속성명과 연결 설정을 확인하세요.",
+            LOGGER.error("Notion 업무 자동 등록 실패: error=%s", type(exc).__name__)
+            return OperationResult(
+                success=False,
+                message=(
+                    "Notion 등록: 실패 - Data Source 속성과 연결 설정을 확인하세요."
+                ),
             )
 
     def build_properties(
         self, mail_item: MailItem, analysis_result: AnalysisResult
     ) -> Dict[str, Any]:
-        """내부 분석 결과를 정해진 Notion DB 속성으로 변환합니다."""
+        """내부 분석 결과를 정해진 Notion 속성으로 변환합니다."""
         task = self._build_task(mail_item, analysis_result)
         properties: Dict[str, Any] = {
             "업무명": {
@@ -64,10 +86,32 @@ class NotionWriter:
             "추천행동": self._rich_text(task.recommended_action),
             "원본메일제목": self._rich_text(task.original_subject),
             "발신자": self._rich_text(task.sender),
+            "메일ID": self._rich_text(task.mail_id),
+            "자동등록여부": {"checkbox": task.auto_registered},
         }
         if task.due_date:
             properties["마감일"] = {"date": {"start": task.due_date}}
+        received_at = self._valid_datetime(task.received_at)
+        if received_at:
+            properties["수신시간"] = {"date": {"start": received_at}}
         return properties
+
+    def _find_existing_page(self, client: Any, mail_id: str) -> Optional[str]:
+        """메일ID Rich text 속성으로 기존 페이지를 한 건만 조회합니다."""
+        if not mail_id:
+            return None
+        response = client.data_sources.query(
+            data_source_id=self.data_source_id,
+            filter={
+                "property": "메일ID",
+                "rich_text": {"equals": mail_id},
+            },
+            page_size=1,
+        )
+        results = response.get("results", [])
+        if not results:
+            return None
+        return str(results[0].get("id", "")).strip() or None
 
     def _get_client(self) -> Any:
         if self._client is not None:
@@ -99,6 +143,9 @@ class NotionWriter:
             due_date=due_date,
             original_subject=mail_item.subject,
             sender=mail_item.sender,
+            mail_id=mail_item.mail_id,
+            received_at=mail_item.received_at,
+            auto_registered=True,
         )
 
     @staticmethod
@@ -107,6 +154,16 @@ class NotionWriter:
             return None
         try:
             return date.fromisoformat(value).isoformat()
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _valid_datetime(value: str) -> Optional[str]:
+        if not value:
+            return None
+        try:
+            normalized = value.replace("Z", "+00:00")
+            return datetime.fromisoformat(normalized).isoformat()
         except ValueError:
             return None
 

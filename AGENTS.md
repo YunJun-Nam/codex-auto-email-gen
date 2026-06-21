@@ -6,13 +6,13 @@
 
 ### 목적
 
-Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석해 사용자가 확인할 수 있게 한다. 사용자가 선택한 업무는 Notion 업무 DB에 등록하고, 향후 일일 업무 브리핑으로 확장한다.
+Windows Desktop Outlook의 지정 업무 계정에서 신규 메일을 감시하고, AI로 업무를 분석해 사용자가 확인할 수 있게 한다. 사용자가 로컬 설정에서 허용하면 Notion 업무 DB 자동 등록과 Outlook 기반 Gmail 요약 알림을 수행하고, 향후 일일 업무 브리핑으로 확장한다.
 
 ### 사용 환경과 대상
 
 - 환경: Windows + VSCode + Python
 - 대상: 설치와 실행에 쉬운 설명이 필요한 초보 사용자
-- Outlook 범위: Desktop Outlook에 등록된 모든 계정
+- Outlook 범위: 모든 계정을 조회하되 `WORK_EMAIL_ACCOUNT`와 일치하는 계정만 감시
 - 외부 API 범위: OpenAI API, Notion API
 
 ### 핵심 기능
@@ -21,7 +21,8 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 - 메일 본문과 첨부파일 정보 추출
 - AI 업무 요약, 오늘 할 일, 이번 주 리스크, 추천 행동 생성
 - Tkinter UI 표시
-- 사용자 선택에 따른 Notion 업무 등록
+- 설정에 따른 중복 없는 Notion 업무 자동 등록
+- Outlook을 통한 Gmail 요약 알림 자동 발송
 - 일일 업무 브리핑 생성
 
 ### 프로젝트 범위
@@ -63,7 +64,9 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 - `.env`, 실제 메일, 첨부파일, 로그, 결과물은 Git에 올리지 않는다.
 - 테스트에는 실제 회사 자료가 아닌 가짜 데이터만 사용한다.
 - 메일을 임의로 삭제하거나 이동하지 않는다.
-- 사용자가 선택하기 전에는 Notion에 등록하지 않는다.
+- 자동 Notion 등록과 Gmail 알림은 각각 로컬 `.env` 플래그가 `true`일 때만 실행한다.
+- Gmail 알림에는 원본 본문과 첨부파일을 포함하지 않는다.
+- 업무 정보를 외부 Gmail로 보내기 전 회사 보안 정책과 승인을 확인한다.
 - 개별 오류 때문에 프로그램 전체가 종료되지 않도록 모듈 경계에서 예외를 처리한다.
 - 오류 메시지와 로그에 비밀값이나 메일 원문을 노출하지 않는다.
 
@@ -95,10 +98,11 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 | `app/config.py` | `.env`와 기본 환경설정 관리 |
 | `app/models.py` | 메일, 첨부파일, 분석 결과, Notion 업무 공통 데이터 형식 |
 | `app/logger.py` | 콘솔과 회전 파일 로그 설정 |
-| `app/outlook_watcher.py` | Outlook의 모든 계정에서 신규 메일 감시 |
+| `app/outlook_watcher.py` | Outlook 계정을 조회하고 지정 업무 계정의 신규 메일 감시 |
 | `app/ai_analyzer.py` | 메일과 첨부파일 요약을 GPT 업무 분석 결과로 변환 |
-| `app/ui.py` | Tkinter 기반 메일 카드와 사용자 선택 화면 |
-| `app/notion_writer.py` | 승인된 업무를 Notion DB에 등록 |
+| `app/ui.py` | Tkinter 기반 메일 카드와 자동 처리 상태 화면 |
+| `app/notion_writer.py` | 메일 ID 중복 확인 후 Notion Data Source에 자동 등록 |
+| `app/alert_sender.py` | 지정 Outlook 계정으로 Gmail 요약 알림 발송 |
 | `app/attachment_reader.py` | PDF, Excel, PowerPoint, 이미지 첨부파일 분석 |
 | `tests/` | 모듈별 테스트 코드 |
 
@@ -149,16 +153,17 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 - 간결한 `AGENTS.md` 작업 지침 정리
 - 모듈별 MVP 코드와 상세 문서 작성
 - 실제 외부 API를 호출하지 않는 단위 테스트 작성
+- 업무 계정 필터와 자동 Notion/Gmail 처리 흐름 작성
 
 ### 현재 단계
 
 - 로컬 자동 테스트 완료
-- 실제 Outlook, OpenAI, Notion 테스트 환경 검증 대기
+- 실제 Outlook, OpenAI, Notion, Gmail 수동 테스트 환경 검증 대기
 
 ### 다음 작업
 
 - GitHub 반영 결과 확인
-- 별도 테스트 계정으로 Outlook 폴링 수동 검증
+- 별도 테스트 계정으로 Outlook 폴링과 요약 알림 수동 검증
 
 ### 향후 작업
 

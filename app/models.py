@@ -37,6 +37,7 @@ class MailItem:
     body: str
     account_name: str = ""
     attachments: List[AttachmentInfo] = field(default_factory=list)
+    processing_status: str = "new"
 
 
 @dataclass
@@ -95,3 +96,42 @@ class NotionTask:
     due_date: Optional[str]
     original_subject: str
     sender: str
+    mail_id: str
+    received_at: str
+    auto_registered: bool = True
+
+
+@dataclass
+class AlertMessage:
+    """Outlook을 통해 Gmail로 보낼 최소한의 알림 내용입니다."""
+
+    subject: str
+    body: str
+    recipient: str
+
+
+@dataclass
+class OperationResult:
+    """Notion 등록과 이메일 발송의 공통 처리 결과입니다."""
+
+    success: bool
+    message: str
+    reference_id: Optional[str] = None
+    skipped: bool = False
+
+    @classmethod
+    def pending(cls, message: str) -> "OperationResult":
+        return cls(success=False, message=message)
+
+    @classmethod
+    def skip(cls, message: str) -> "OperationResult":
+        return cls(success=False, message=message, skipped=True)
+
+
+@dataclass
+class MailProcessingStatus:
+    """한 메일의 자동 Notion 등록과 Gmail 알림 처리 상태입니다."""
+
+    mail_id: str
+    notion_result: OperationResult
+    alert_result: OperationResult

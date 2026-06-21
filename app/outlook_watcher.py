@@ -24,6 +24,7 @@ class OutlookWatcher:
     def __init__(
         self,
         attachment_dir: str,
+        work_email_account: Optional[str] = None,
         watch_interval_sec: int = 15,
         supported_extensions: Sequence[str] = (),
         max_attachment_size_mb: int = 20,
@@ -31,6 +32,9 @@ class OutlookWatcher:
         max_items_per_account: int = 50,
     ) -> None:
         self.attachment_dir = Path(attachment_dir)
+        self.work_email_account = (
+            work_email_account.strip().casefold() if work_email_account else None
+        )
         self.watch_interval_sec = watch_interval_sec
         self.supported_extensions = {
             extension.lower() for extension in supported_extensions
@@ -43,31 +47,72 @@ class OutlookWatcher:
         self._stop_event = threading.Event()
 
     def get_accounts(self, namespace: Optional[Any] = None) -> List[Tuple[str, Any]]:
-        """등록된 Outlook Store에서 사용할 수 있는 Inbox 목록을 반환합니다."""
+        """Outlook에 등록된 모든 계정의 SMTP 주소와 Inbox를 반환합니다."""
         outlook_namespace = namespace or self._connect()
         accounts: List[Tuple[str, Any]] = []
 
-        stores = outlook_namespace.Stores
-        for index in range(1, stores.Count + 1):
-            store = stores.Item(index)
-            try:
-                inbox = store.GetDefaultFolder(OUTLOOK_INBOX_FOLDER)
-                account_name = str(getattr(store, "DisplayName", f"계정 {index}"))
-                accounts.append((account_name, inbox))
-            except Exception as exc:
-                LOGGER.warning(
-                    "Outlook Inbox 접근 실패: account_index=%s error=%s",
-                    index,
-                    type(exc).__name__,
-                )
+        outlook_accounts = getattr(outlook_namespace, "Accounts", None)
+        if outlook_accounts is not None:
+            for index in range(1, outlook_accounts.Count + 1):
+                account = outlook_accounts.Item(index)
+                try:
+                    store = account.DeliveryStore
+                    inbox = store.GetDefaultFolder(OUTLOOK_INBOX_FOLDER)
+                    smtp_address = str(getattr(account, "SmtpAddress", "") or "")
+                    display_name = str(
+                        getattr(account, "DisplayName", f"계정 {index}")
+                    )
+                    account_name = smtp_address or display_name
+                    accounts.append((account_name, inbox))
+                except Exception as exc:
+                    LOGGER.warning(
+                        "Outlook 계정 Inbox 접근 실패: account_index=%s error=%s",
+                        index,
+                        type(exc).__name__,
+                    )
+
+        # 일부 Outlook 환경은 Accounts 대신 Stores에서만 Inbox를 제공합니다.
+        if not accounts:
+            stores = outlook_namespace.Stores
+            for index in range(1, stores.Count + 1):
+                store = stores.Item(index)
+                try:
+                    inbox = store.GetDefaultFolder(OUTLOOK_INBOX_FOLDER)
+                    display_name = str(
+                        getattr(store, "DisplayName", f"계정 {index}")
+                    )
+                    accounts.append((display_name, inbox))
+                except Exception as exc:
+                    LOGGER.warning(
+                        "Outlook Store Inbox 접근 실패: store_index=%s error=%s",
+                        index,
+                        type(exc).__name__,
+                    )
         return accounts
+
+    def get_watch_accounts(
+        self, namespace: Optional[Any] = None
+    ) -> List[Tuple[str, Any]]:
+        """설정된 업무 계정과 일치하는 Inbox만 감시 대상으로 반환합니다."""
+        accounts = self.get_accounts(namespace)
+        if not self.work_email_account:
+            return accounts
+
+        matched = [
+            account
+            for account in accounts
+            if account[0].strip().casefold() == self.work_email_account
+        ]
+        if not matched:
+            LOGGER.warning("지정한 WORK_EMAIL_ACCOUNT를 Outlook에서 찾지 못했습니다.")
+        return matched
 
     def fetch_recent_mails(self, namespace: Optional[Any] = None) -> List[MailItem]:
         """모든 계정에서 최근에 도착했고 아직 처리하지 않은 메일을 찾습니다."""
         outlook_namespace = namespace or self._connect()
         new_mails: List[MailItem] = []
 
-        for account_name, inbox in self.get_accounts(outlook_namespace):
+        for account_name, inbox in self.get_watch_accounts(outlook_namespace):
             try:
                 items = inbox.Items
                 items.Sort("[ReceivedTime]", True)

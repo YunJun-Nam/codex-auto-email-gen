@@ -1,4 +1,4 @@
-"""실제 Notion API 호출 없이 속성 매핑을 검증합니다."""
+"""현재 Notion Data Source API를 가짜 객체로 검증합니다."""
 
 import unittest
 
@@ -15,9 +15,23 @@ class FakePages:
         return {"id": "fake-page-id"}
 
 
+class FakeDataSources:
+    def __init__(self, existing_page_id=None) -> None:
+        self.existing_page_id = existing_page_id
+        self.last_request = None
+
+    def query(self, **kwargs):
+        self.last_request = kwargs
+        results = (
+            [{"id": self.existing_page_id}] if self.existing_page_id else []
+        )
+        return {"results": results}
+
+
 class FakeNotionClient:
-    def __init__(self) -> None:
+    def __init__(self, existing_page_id=None) -> None:
         self.pages = FakePages()
+        self.data_sources = FakeDataSources(existing_page_id)
 
 
 def make_mail() -> MailItem:
@@ -39,47 +53,67 @@ def make_analysis() -> AnalysisResult:
         weekly_risks=["일정 지연"],
         recommended_actions=["구매 담당자에게 확인"],
         due_date="2026-06-25",
-        notion_task_name="부품 납기 확인",
+        notion_task_name="[구매] 부품 납기 확인",
     )
 
 
 class NotionWriterTests(unittest.TestCase):
-    def test_builds_expected_database_properties(self) -> None:
+    def test_builds_automatic_registration_properties(self) -> None:
         writer = NotionWriter(
             token=None,
-            database_id="fake-database",
+            data_source_id="fake-data-source",
             client=FakeNotionClient(),
         )
 
         properties = writer.build_properties(make_mail(), make_analysis())
 
-        self.assertIn("업무명", properties)
-        self.assertIn("마감일", properties)
+        self.assertIn("메일ID", properties)
+        self.assertIn("자동등록여부", properties)
+        self.assertIn("수신시간", properties)
+        self.assertTrue(properties["자동등록여부"]["checkbox"])
         self.assertEqual(properties["우선순위"]["select"]["name"], "보통")
-        self.assertEqual(properties["업무분류"]["select"]["name"], "구매")
 
-    def test_create_task_returns_success_with_injected_client(self) -> None:
+    def test_create_task_uses_data_source_parent(self) -> None:
         client = FakeNotionClient()
         writer = NotionWriter(
             token=None,
-            database_id="fake-database",
+            data_source_id="fake-data-source",
             client=client,
         )
 
-        success, message = writer.create_task(make_mail(), make_analysis())
+        result = writer.create_task(make_mail(), make_analysis())
 
-        self.assertTrue(success)
-        self.assertIn("완료", message)
+        self.assertTrue(result.success)
+        self.assertEqual(result.reference_id, "fake-page-id")
         self.assertEqual(
-            client.pages.last_request["parent"]["database_id"],
-            "fake-database",
+            client.pages.last_request["parent"]["data_source_id"],
+            "fake-data-source",
+        )
+        self.assertEqual(
+            client.data_sources.last_request["filter"]["property"],
+            "메일ID",
         )
 
-    def test_missing_credentials_returns_safe_failure(self) -> None:
-        writer = NotionWriter(token=None, database_id=None)
-        success, message = writer.create_task(make_mail(), make_analysis())
-        self.assertFalse(success)
-        self.assertIn("NOTION_DATABASE_ID", message)
+    def test_duplicate_mail_is_not_created_again(self) -> None:
+        client = FakeNotionClient(existing_page_id="existing-page")
+        writer = NotionWriter(
+            token=None,
+            data_source_id="fake-data-source",
+            client=client,
+        )
+
+        result = writer.create_task(make_mail(), make_analysis())
+
+        self.assertTrue(result.success)
+        self.assertTrue(result.skipped)
+        self.assertEqual(result.reference_id, "existing-page")
+        self.assertIsNone(client.pages.last_request)
+
+    def test_missing_configuration_returns_safe_failure(self) -> None:
+        writer = NotionWriter(token=None, data_source_id=None)
+        result = writer.create_task(make_mail(), make_analysis())
+        self.assertFalse(result.success)
+        self.assertIn("NOTION_DATA_SOURCE_ID", result.message)
 
 
 if __name__ == "__main__":

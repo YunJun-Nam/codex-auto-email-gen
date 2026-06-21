@@ -2,9 +2,9 @@
 
 ## 공통 원칙
 
-- 실제 회사 메일과 첨부파일을 사용하지 않습니다.
-- 단위 테스트에서 Outlook, OpenAI, Notion 네트워크를 호출하지 않습니다.
-- 테스트 값에는 `.test` 이메일 주소와 가짜 ID만 사용합니다.
+- 실제 회사 메일과 실제 이메일 주소를 테스트 코드에 넣지 않습니다.
+- Outlook, OpenAI, Notion, Gmail은 가짜 객체로 자동 테스트합니다.
+- 실제 외부 전송은 별도 테스트 계정과 사용자 확인 후 수동 테스트합니다.
 
 ## 자동 테스트
 
@@ -14,42 +14,29 @@ python -m unittest discover -s tests -v
 
 | 모듈 | 확인 항목 |
 |---|---|
-| config | 안전한 기본값, Key 누락, 잘못된 정수 |
-| models | JSON 결과 변환과 필수 필드 |
-| outlook_watcher | 메일 추출, 안전한 파일명, 중복 ID |
-| attachment_reader | 누락 파일, 미지원 형식, 형식별 읽기 |
-| ai_analyzer | 키워드 분류, 날짜, 정상/오류 JSON, fallback |
-| notion_writer | 속성 매핑, 성공, 설정 누락 |
-| ui | Queue 카드 추가와 등록 상태 |
-| main | 가짜 모듈로 전체 처리 순서 |
+| config | 자동화 기본값, 필수 환경변수, 이메일 형식 |
+| models | 분석 결과, 알림 메시지, 처리 상태 |
+| outlook_watcher | 전체 계정 조회, 업무 계정 필터, 메일 추출 |
+| attachment_reader | PDF·Excel·PPT·이미지, 실패 계속 처리 |
+| ai_analyzer | 한글·영문 분류, 구체적 할 일·리스크, OpenAI fallback |
+| notion_writer | Data Source parent, 메일ID 중복, 자동 등록 속성 |
+| alert_sender | 발신 계정 강제, 요약 발송, 원문 미포함 |
+| main | 분석 → UI → Notion → Gmail 순서와 중복 생략 |
 
-## 수동 테스트
+## 수동 테스트 순서
 
-### Outlook
-
-1. 별도 테스트 계정을 Outlook에 등록합니다.
-2. 개인정보 없는 테스트 메일을 보냅니다.
-3. 메일이 이동·삭제·읽음 처리되지 않는지 확인합니다.
-4. 여러 계정에서 한 번씩 감지되는지 확인합니다.
-
-### OpenAI
-
-1. 테스트용 Key를 로컬 `.env`에만 넣습니다.
-2. `USE_OPENAI=true`로 설정합니다.
-3. 가짜 업무 메일이 정해진 JSON 구조로 표시되는지 확인합니다.
-4. 네트워크 차단 시 규칙 기반 분석으로 대체되는지 확인합니다.
-
-### Notion
-
-1. 별도 테스트 DB를 준비합니다.
-2. 사용자가 버튼을 누르기 전 페이지가 생성되지 않는지 확인합니다.
-3. 성공과 속성명 오류가 UI 상태로 표시되는지 확인합니다.
+1. 외부 자동화를 모두 끄고 업무 계정 필터와 UI만 확인합니다.
+2. 별도 Notion 테스트 Data Source로 자동 등록을 확인합니다.
+3. 회사 정책을 확인한 뒤 테스트 주소로 Gmail 요약 알림을 확인합니다.
+4. 마지막에 OpenAI를 켜고 한글·영문 가짜 메일 분석을 확인합니다.
 
 ## 보안 확인
 
 ```powershell
 git status --short
 git check-ignore .env
+git check-ignore attachments\sample.pdf
+git check-ignore logs\assistant.log
 ```
 
-실제 `.env`, 로그, 첨부파일, 결과물이 Git 상태에 보이면 커밋 전에 제외합니다.
+`.env`, 실제 이메일 주소, 첨부파일, 로그, 결과물이 커밋 대상에 없어야 합니다.

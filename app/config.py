@@ -23,7 +23,11 @@ class AppConfig:
     openai_api_key: Optional[str]
     openai_model: str
     notion_token: Optional[str]
-    notion_database_id: Optional[str]
+    notion_data_source_id: Optional[str]
+    work_email_account: Optional[str]
+    alert_email_to: Optional[str]
+    enable_auto_notion: bool
+    enable_email_alert: bool
     attachment_dir: str
     log_dir: str
     watch_interval_sec: int
@@ -32,11 +36,40 @@ class AppConfig:
 
     def validate(self) -> None:
         """필수 설정 조합을 확인하고 쉬운 오류를 제공합니다."""
+        if not self.work_email_account:
+            raise ConfigurationError(
+                "WORK_EMAIL_ACCOUNT가 비어 있습니다. 감시할 Outlook 업무 계정을 "
+                ".env에 입력하세요."
+            )
         if self.use_openai and not self.openai_api_key:
             raise ConfigurationError(
                 "USE_OPENAI=true이지만 OPENAI_API_KEY가 비어 있습니다. "
                 ".env 파일을 확인하세요."
             )
+        if self.enable_auto_notion:
+            if not self.notion_token:
+                raise ConfigurationError(
+                    "ENABLE_AUTO_NOTION=true이지만 NOTION_TOKEN이 비어 있습니다."
+                )
+            if not self.notion_data_source_id:
+                raise ConfigurationError(
+                    "ENABLE_AUTO_NOTION=true이지만 NOTION_DATA_SOURCE_ID가 "
+                    "비어 있습니다."
+                )
+        if self.enable_email_alert:
+            if not self.work_email_account:
+                raise ConfigurationError(
+                    "ENABLE_EMAIL_ALERT=true이지만 WORK_EMAIL_ACCOUNT가 "
+                    "비어 있습니다."
+                )
+            if not self.alert_email_to:
+                raise ConfigurationError(
+                    "ENABLE_EMAIL_ALERT=true이지만 ALERT_EMAIL_TO가 비어 있습니다."
+                )
+            if "@" not in self.alert_email_to:
+                raise ConfigurationError(
+                    "ALERT_EMAIL_TO에 올바른 이메일 주소를 입력하세요."
+                )
         if self.watch_interval_sec < 5:
             raise ConfigurationError("WATCH_INTERVAL_SEC는 5초 이상이어야 합니다.")
         if self.max_attachment_size_mb < 1:
@@ -65,10 +98,15 @@ def _read_int(name: str, default: int) -> int:
         raise ConfigurationError(f"{name}은(는) 정수여야 합니다.") from exc
 
 
+def _read_optional(name: str) -> Optional[str]:
+    value = os.getenv(name)
+    return value.strip() if value and value.strip() else None
+
+
 def load_config(env_path: Optional[str] = None, load_env: bool = True) -> AppConfig:
     """로컬 .env와 환경 변수에서 설정을 읽습니다.
 
-    실제 Key와 Token은 반환 객체에만 보관하며 로그로 출력하지 않습니다.
+    실제 Key, Token, 이메일 주소는 반환 객체에만 보관하며 로그로 출력하지 않습니다.
     """
     if load_env:
         dotenv_path = Path(env_path) if env_path else Path(".env")
@@ -80,12 +118,22 @@ def load_config(env_path: Optional[str] = None, load_env: bool = True) -> AppCon
                 "pip install -r requirements.txt"
             )
 
+    # 최신 Notion API는 data_source_id를 사용합니다. 기존 사용자를 위해
+    # NOTION_DATABASE_ID도 fallback으로 읽되 새 설정은 DATA_SOURCE_ID를 권장합니다.
+    notion_data_source_id = _read_optional("NOTION_DATA_SOURCE_ID")
+    if notion_data_source_id is None:
+        notion_data_source_id = _read_optional("NOTION_DATABASE_ID")
+
     config = AppConfig(
         use_openai=_read_bool("USE_OPENAI", default=False),
-        openai_api_key=os.getenv("OPENAI_API_KEY") or None,
+        openai_api_key=_read_optional("OPENAI_API_KEY"),
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5.5").strip() or "gpt-5.5",
-        notion_token=os.getenv("NOTION_TOKEN") or None,
-        notion_database_id=os.getenv("NOTION_DATABASE_ID") or None,
+        notion_token=_read_optional("NOTION_TOKEN"),
+        notion_data_source_id=notion_data_source_id,
+        work_email_account=_read_optional("WORK_EMAIL_ACCOUNT"),
+        alert_email_to=_read_optional("ALERT_EMAIL_TO"),
+        enable_auto_notion=_read_bool("ENABLE_AUTO_NOTION", default=False),
+        enable_email_alert=_read_bool("ENABLE_EMAIL_ALERT", default=False),
         attachment_dir=os.getenv("ATTACHMENT_SAVE_DIR", "attachments"),
         log_dir=os.getenv("LOG_DIR", "logs"),
         watch_interval_sec=_read_int("WATCH_INTERVAL_SEC", 15),

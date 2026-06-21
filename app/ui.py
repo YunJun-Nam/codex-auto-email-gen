@@ -1,32 +1,31 @@
-"""Tkinter 기반의 단순한 메일 카드 사용자 화면입니다."""
+"""Tkinter 기반 메일 카드와 자동화 처리 상태 화면입니다."""
 
+import copy
 import queue
-import threading
 import tkinter as tk
 from tkinter import ttk
-from typing import Callable, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
-from app.models import AnalysisResult, MailItem
-
-RegisterCallback = Callable[[MailItem, AnalysisResult], Tuple[bool, str]]
+from app.models import AnalysisResult, MailItem, MailProcessingStatus
 
 
 class WorkAssistantUI:
-    """메일 분석 결과를 표시하고 Notion 등록 선택을 받습니다."""
+    """메일 분석 결과와 Notion/Gmail 자동 처리 상태를 표시합니다."""
 
     def __init__(
         self,
-        on_register_notion: RegisterCallback,
         on_close: Optional[Callable[[], None]] = None,
         root: Optional[tk.Tk] = None,
     ) -> None:
-        self.on_register_notion = on_register_notion
         self.on_close = on_close
         self.root = root or tk.Tk()
         self.root.title("KCC AI 업무 브리핑")
         self.root.geometry("900x700")
         self._events: "queue.Queue[Tuple[str, object]]" = queue.Queue()
         self._status = tk.StringVar(value="Outlook 신규 메일을 기다리는 중입니다.")
+        self._integration_status: Dict[
+            str, Tuple[tk.StringVar, tk.StringVar]
+        ] = {}
 
         self._build_layout()
         self.root.protocol("WM_DELETE_WINDOW", self._handle_close)
@@ -64,10 +63,30 @@ class WorkAssistantUI:
         ttk.Label(status_frame, textvariable=self._status).pack(anchor="w")
 
     def add_mail_card(
-        self, mail_item: MailItem, analysis_result: AnalysisResult
+        self,
+        mail_item: MailItem,
+        analysis_result: AnalysisResult,
+        processing_status: MailProcessingStatus,
     ) -> None:
         """백그라운드 스레드에서도 안전하게 카드 추가를 요청합니다."""
-        self._events.put(("mail", (mail_item, analysis_result)))
+        self._events.put(
+            (
+                "mail",
+                (
+                    mail_item,
+                    analysis_result,
+                    copy.deepcopy(processing_status),
+                ),
+            )
+        )
+
+    def update_processing_status(
+        self, processing_status: MailProcessingStatus
+    ) -> None:
+        """Notion과 Gmail 자동 처리 결과 갱신을 요청합니다."""
+        self._events.put(
+            ("integration_status", copy.deepcopy(processing_status))
+        )
 
     def set_status(self, message: str) -> None:
         """하단 상태 문구 변경을 UI 스레드로 전달합니다."""
@@ -86,20 +105,23 @@ class WorkAssistantUI:
                 break
 
             if event_type == "mail":
-                mail_item, analysis_result = payload  # type: ignore[misc]
-                self._render_mail_card(mail_item, analysis_result)
+                mail_item, analysis_result, processing_status = payload  # type: ignore[misc]
+                self._render_mail_card(
+                    mail_item, analysis_result, processing_status
+                )
+            elif event_type == "integration_status":
+                self._render_processing_status(payload)  # type: ignore[arg-type]
             elif event_type == "status":
                 self._status.set(str(payload))
-            elif event_type == "registration":
-                button, success, message = payload  # type: ignore[misc]
-                button.configure(state="normal")
-                self._status.set(str(message))
 
         if self.root.winfo_exists():
             self.root.after(100, self._drain_events)
 
     def _render_mail_card(
-        self, mail_item: MailItem, analysis_result: AnalysisResult
+        self,
+        mail_item: MailItem,
+        analysis_result: AnalysisResult,
+        processing_status: MailProcessingStatus,
     ) -> None:
         card = ttk.LabelFrame(self._cards, text=mail_item.subject)
         card.pack(fill="x", padx=6, pady=6)
@@ -122,28 +144,24 @@ class WorkAssistantUI:
             wraplength=800,
         ).pack(anchor="w", padx=10, pady=4)
 
-        button = ttk.Button(card, text="Notion 등록")
-        button.configure(
-            command=lambda: self._start_registration(
-                button, mail_item, analysis_result
-            )
-        )
-        button.pack(anchor="e", padx=10, pady=(4, 10))
+        notion_var = tk.StringVar(value=processing_status.notion_result.message)
+        alert_var = tk.StringVar(value=processing_status.alert_result.message)
+        self._integration_status[mail_item.mail_id] = (notion_var, alert_var)
 
-    def _start_registration(
-        self,
-        button: ttk.Button,
-        mail_item: MailItem,
-        analysis_result: AnalysisResult,
+        integration_frame = ttk.Frame(card)
+        integration_frame.pack(fill="x", padx=10, pady=(4, 10))
+        ttk.Label(integration_frame, textvariable=notion_var).pack(anchor="w")
+        ttk.Label(integration_frame, textvariable=alert_var).pack(anchor="w")
+
+    def _render_processing_status(
+        self, processing_status: MailProcessingStatus
     ) -> None:
-        button.configure(state="disabled")
-        self._status.set("Notion에 업무를 등록하는 중입니다.")
-
-        def worker() -> None:
-            success, message = self.on_register_notion(mail_item, analysis_result)
-            self._events.put(("registration", (button, success, message)))
-
-        threading.Thread(target=worker, daemon=True).start()
+        variables = self._integration_status.get(processing_status.mail_id)
+        if variables is None:
+            return
+        notion_var, alert_var = variables
+        notion_var.set(processing_status.notion_result.message)
+        alert_var.set(processing_status.alert_result.message)
 
     def _handle_close(self) -> None:
         if self.on_close is not None:
