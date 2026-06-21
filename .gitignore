@@ -1,33 +1,39 @@
-# Python이 자동 생성하는 파일
+# Python
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 
-# 로컬 가상 환경과 편집기 개인 설정
+# 가상환경과 편집기 개인 설정
 .venv/
 venv/
 .vscode/
 
-# 비밀 설정 파일: 예제 파일만 Git에 포함
+# 비밀 환경설정
 .env
 .env.*
 !.env.example
 
-# 실제 메일 및 Outlook 데이터 파일은 위치와 관계없이 제외
+# 실제 Outlook/메일 데이터
 *.eml
 *.msg
 *.pst
 *.ost
 
-# 런타임 데이터는 자리 표시자만 유지
-logs/*
-!logs/.gitkeep
+# 회사 자료가 포함될 수 있는 실행 데이터
 attachments/*
 !attachments/.gitkeep
+logs/*
+!logs/.gitkeep
 output/*
 !output/.gitkeep
 
-# TODO: 기능 추가 시 새로 생성되는 민감 데이터 경로를 계속 보완합니다.
+# 임시 파일과 백업
+*.tmp
+*.temp
+*.bak
+~$*
 

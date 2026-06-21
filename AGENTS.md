@@ -93,6 +93,8 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 |---|---|
 | `app/main.py` | 프로그램 시작, 설정 로딩, 전체 모듈 연결, UI 실행 |
 | `app/config.py` | `.env`와 기본 환경설정 관리 |
+| `app/models.py` | 메일, 첨부파일, 분석 결과, Notion 업무 공통 데이터 형식 |
+| `app/logger.py` | 콘솔과 회전 파일 로그 설정 |
 | `app/outlook_watcher.py` | Outlook의 모든 계정에서 신규 메일 감시 |
 | `app/ai_analyzer.py` | 메일과 첨부파일 요약을 GPT 업무 분석 결과로 변환 |
 | `app/ui.py` | Tkinter 기반 메일 카드와 사용자 선택 화면 |
@@ -145,26 +147,23 @@ Windows Desktop Outlook의 신규 메일을 감시하고, AI로 업무를 분석
 - GitHub 공개 저장소 연결
 - 기본 프로젝트 폴더 생성
 - 간결한 `AGENTS.md` 작업 지침 정리
+- 모듈별 MVP 코드와 상세 문서 작성
+- 실제 외부 API를 호출하지 않는 단위 테스트 작성
 
 ### 현재 단계
 
-- 문서와 Python 모듈의 빈 자리 표시자 파일 구성
-- 실제 기능은 아직 구현하지 않음
+- 로컬 자동 테스트 완료
+- 실제 Outlook, OpenAI, Notion 테스트 환경 검증 대기
 
 ### 다음 작업
 
-- 사용자가 파일과 폴더 구조를 확인
-- 승인 후 `docs/SYSTEM_ARCHITECTURE.md` 작성
+- GitHub 반영 결과 확인
+- 별도 테스트 계정으로 Outlook 폴링 수동 검증
 
 ### 향후 작업
 
-- 환경설정
-- Outlook 신규 메일 감시
-- 메일 본문 정리
-- AI 업무 분석
-- Tkinter UI
-- Notion 등록
-- 첨부파일 분석
 - 일일 업무 브리핑
-- 오류 처리, 로그, 테스트 보완
-
+- HTML 메일 본문 정리
+- 처리 메일 ID 영구 보관 정책
+- 임시 첨부파일 자동 삭제
+- UI 검색과 필터

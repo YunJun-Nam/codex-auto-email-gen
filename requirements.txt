@@ -1,11 +1,19 @@
-# 현재 단계에서 설치할 외부 패키지는 없습니다.
-# 아래 패키지는 향후 기능별 후보이며, 아직 활성화하거나 버전을 고정하지 않습니다.
-#
-# pywin32        : Windows Outlook 연동 후보
-# openai         : AI 분석 연동 후보
-# notion-client  : Notion 연동 후보
-# python-dotenv  : 로컬 환경 변수 로딩 후보
-# pytest         : 자동 테스트 후보
-#
-# TODO: 각 구현 단계가 승인될 때 필요한 최소 패키지만 추가하고 버전을 고정합니다.
+# Windows Outlook Desktop integration
+pywin32
+
+# Environment configuration
+python-dotenv
+
+# External API clients
+openai
+notion-client
+
+# Attachment readers
+openpyxl
+python-pptx
+PyMuPDF
+pillow
+
+# Tests use Python's built-in unittest package.
+# TODO: Remove packages that are not needed after the MVP is stabilized.
 
